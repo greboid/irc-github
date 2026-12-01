@@ -15,7 +15,7 @@ RUN RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked
 
 FROM ghcr.io/greboid/dockerbase/nonroot:1.20261105.0
 
-COPY --from=builder /app/main /usr/libexec/irc-github.real
+COPY --from=builder /app/main /usr/libexec/secret-env/irc-github
 COPY --from=secret-env /src/target/release/secret-env /irc-github
 COPY secret-env.conf /etc/secret-env/irc-github.conf
 CMD ["/irc-github"]
