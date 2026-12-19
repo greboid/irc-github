@@ -1,6 +1,6 @@
 {
   "ref": "refs/heads/main",
-  "before": "0000000000000000000000000000000000000000",
+  "before": "9f8e7d6c9f8e7d6c9f8e7d6c9f8e7d6c9f8e7d6c",
   "after": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
   "compare_url": "https://forgejo.example/user/repo/compare/main...1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
   "commits": [

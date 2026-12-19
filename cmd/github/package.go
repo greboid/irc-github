@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type PackageVersion struct {
 	Version string `json:"version"`
@@ -37,44 +40,69 @@ func (p *Package) packageVersion() string {
 	return ""
 }
 
+// packageOrigin covers packages uploaded to a user or org, which have no
+// repository in the payload.
+func (w *webhook) packageOrigin() string {
+	if w.Repository.FullName == "" && w.Package.Owner != nil {
+		return w.Package.Owner.Login
+	}
+	return w.Repository.FullName
+}
+
+func (w *webhook) packageActor() string {
+	if w.Sender.Login == "" && w.Package.Creator != nil {
+		return w.Package.Creator.Login
+	}
+	return w.Sender.Login
+}
+
+func (w *webhook) packageAction() string {
+	switch w.Action {
+	case "created", "published":
+		return "published"
+	case "deleted":
+		return "deleted"
+	}
+	return ""
+}
+
 type githubPackageHandler struct{}
 
 func (g *githubPackageHandler) handlePackageEvent(data webhook) (messages []string) {
-	p := data.Package
-	if p == nil {
+	if data.Package == nil || data.packageAction() == "" {
 		return
 	}
-	origin := data.Repository.FullName
-	if origin == "" && p.Owner != nil {
-		// Packages uploaded to a user or org have no repository in the payload.
-		origin = p.Owner.Login
+	return packageMessage([]webhook{data})
+}
+
+// packageMessage announces events that differ only in the package's version.
+func packageMessage(events []webhook) []string {
+	data := events[0]
+	header := fmt.Sprintf(
+		"[%s] %s %s %s package %s",
+		data.packageOrigin(),
+		data.packageActor(),
+		data.packageAction(),
+		data.Package.packageType(),
+		data.Package.Name,
+	)
+	var versions []string
+	for _, e := range events {
+		if version := e.Package.packageVersion(); version != "" {
+			versions = appendUnique(versions, version)
+		}
 	}
-	actor := data.Sender.Login
-	if actor == "" && p.Creator != nil {
-		actor = p.Creator.Login
+	url := data.Package.HtmlURL
+	if data.packageAction() == "deleted" {
+		url = ""
 	}
-	name := p.Name
-	if version := p.packageVersion(); version != "" {
-		name = fmt.Sprintf("%s:%s", name, version)
+	switch len(versions) {
+	case 0:
+		return []string{withLink(header, url)}
+	case 1:
+		return []string{withLink(header+":"+versions[0], url)}
 	}
-	switch data.Action {
-	case "created", "published":
-		messages = append(messages, fmt.Sprintf(
-			"[%s] %s published %s package %s - %s",
-			origin,
-			actor,
-			p.packageType(),
-			name,
-			p.HtmlURL,
-		))
-	case "deleted":
-		messages = append(messages, fmt.Sprintf(
-			"[%s] %s deleted %s package %s",
-			origin,
-			actor,
-			p.packageType(),
-			name,
-		))
-	}
-	return
+	// Forgejo URLs end in the version; without it they lead to the package itself.
+	url = strings.TrimSuffix(url, "/"+data.Package.packageVersion())
+	return listMessage(header, versions, url)
 }

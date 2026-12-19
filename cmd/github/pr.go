@@ -1,52 +1,73 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type githubPRHandler struct{}
 
+// prContext is what other events in the same batch add to a pull request event.
+type prContext struct {
+	commits       []Commit
+	omitted       int
+	branchDeleted bool
+}
+
 func (g *githubPRHandler) handlePREvent(data webhook) (messages []string) {
-	if data.Action == "opened" {
-		return g.handlePROpen(data)
-	} else if data.Action == "closed" {
-		if data.PullRequest.isMerged() {
-			return g.handlePRMerged(data)
-		} else {
-			return g.handlePRClose(data)
+	return g.handlePRWithContext(data, prContext{})
+}
+
+func (g *githubPRHandler) handlePRWithContext(data webhook, context prContext) (messages []string) {
+	pr := data.PullRequest
+	author := pr.User.Login
+	var actor, action, suffix string
+	switch {
+	case data.Action == "opened":
+		actor, action = author, "opened"
+		if pr.Commits == 1 {
+			suffix = " (1 commit)"
+		} else if pr.Commits > 1 {
+			suffix = fmt.Sprintf(" (%d commits)", pr.Commits)
 		}
+	case data.Action == "closed" && pr.isMerged():
+		actor, action = pr.MergedBy.Login, "merged"
+	case data.Action == "closed":
+		actor, action = data.Sender.Login, "closed"
+	default:
+		return nil
 	}
-	return
+	message := fmt.Sprintf("[%s] %s %s PR", data.Repository.FullName, actor, action)
+	if pr.Number != 0 {
+		message += fmt.Sprintf(" #%d", pr.Number)
+	}
+	if author != actor {
+		message += " from " + author
+	}
+	if action == "merged" && pr.Base.Ref != "" {
+		message += " into " + pr.Base.Ref
+	}
+	if context.branchDeleted {
+		message += ", branch deleted"
+	}
+	message += fmt.Sprintf(": %s%s", pr.Title, suffix)
+	return append(
+		[]string{withLink(message, pr.HtmlURL)},
+		commitLines(g.undescribedCommits(pr, context.commits), context.omitted, actor)...,
+	)
 }
 
-func (g *githubPRHandler) handlePRClose(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s closed PR: %s -  %s",
-		data.Repository.FullName,
-		data.PullRequest.User.Login,
-		data.PullRequest.Title,
-		data.PullRequest.HtmlURL,
-	))
-	return
-}
-
-func (g *githubPRHandler) handlePRMerged(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s merged PR from %s: %s -  %s",
-		data.Repository.FullName,
-		data.PullRequest.MergedBy.Login,
-		data.PullRequest.User.Login,
-		data.PullRequest.Title,
-		data.PullRequest.HtmlURL,
-	))
-	return
-}
-
-func (g *githubPRHandler) handlePROpen(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s submitted PR: %s -  %s",
-		data.Repository.FullName,
-		data.PullRequest.User.Login,
-		data.PullRequest.Title,
-		data.PullRequest.HtmlURL,
-	))
-	return
+// undescribedCommits drops commits that only repeat the pull request's title.
+func (g *githubPRHandler) undescribedCommits(pr PullRequest, commits []Commit) (remaining []Commit) {
+	for _, commit := range commits {
+		subject := commit.subject()
+		if subject == pr.Title || subject == fmt.Sprintf("%s (#%d)", pr.Title, pr.Number) {
+			continue
+		}
+		if commit.ID == pr.MergeCommitSha && strings.HasPrefix(subject, "Merge pull request ") {
+			continue
+		}
+		remaining = append(remaining, commit)
+	}
+	return remaining
 }

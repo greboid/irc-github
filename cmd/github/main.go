@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/subtle"
@@ -10,7 +11,10 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/csmith/envflag/v2"
 	"github.com/csmith/slogflags"
@@ -29,7 +33,10 @@ var (
 	ForgejoSecret  = flag.String("forgejo-secret", "", "Forgejo secret for validating webhooks")
 	IgnoredUsers   = flag.String("ignored-users", "", "Comma separated list of users to ignore")
 	RewriteLinks   = flag.String("rewrite-links", "", "Comma separated link rewrite rules in from=to format")
+	DefaultOwner   = flag.String("default-owner", "", "Owner to omit from repository names in messages")
+	BatchDelay     = flag.Duration("batch-delay", 15*time.Second, "How long to hold events so related ones can be combined, 0 to disable")
 	helper         *plugins.PluginHelper
+	batcher        *eventBatcher
 )
 
 func main() {
@@ -43,18 +50,42 @@ func main() {
 		os.Exit(1)
 		return
 	}
+	if *BatchDelay > 0 {
+		announcer := &githubWebhookHandler{
+			sender:       helper,
+			rewriteRules: parseRewriteRules(*RewriteLinks),
+		}
+		batcher = newEventBatcher(*BatchDelay, announcer.sendMessage)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	// RegisterWebhook blocks for the lifetime of the stream, so each webhook
 	// needs its own goroutine to get both registered.
 	errs := make(chan error, 2)
 	go func() { errs <- helper.RegisterWebhook("github", handleGithub) }()
 	go func() { errs <- helper.RegisterWebhook("forgejo", handleForgejo) }()
 	for range 2 {
-		if err := <-errs; err != nil {
-			slog.Error("Error registering webhook", slog.Any("error", err))
-			os.Exit(1)
+		select {
+		case err := <-errs:
+			if err != nil {
+				slog.Error("Error registering webhook", slog.Any("error", err))
+				flushPending()
+				os.Exit(1)
+			}
+		case <-ctx.Done():
+			flushPending()
+			slog.Info("Exiting")
+			return
 		}
 	}
+	flushPending()
 	slog.Info("Exiting")
+}
+
+func flushPending() {
+	if batcher != nil {
+		batcher.flushAll()
+	}
 }
 
 func handleGithub(request *rpc.HttpRequest) *rpc.HttpResponse {
@@ -83,6 +114,7 @@ func handleGithub(request *rpc.HttpRequest) *rpc.HttpResponse {
 			sender:         helper,
 			ignoredSenders: parseIgnoredUsers(*IgnoredUsers),
 			rewriteRules:   parseRewriteRules(*RewriteLinks),
+			batcher:        batcher,
 		}
 		err := webhookHandler.handleWebhook(eventType, request.Body)
 		if err != nil {

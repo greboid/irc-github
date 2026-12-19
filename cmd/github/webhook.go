@@ -17,192 +17,59 @@ type githubWebhookHandler struct {
 	hookSender     string
 	ignoredSenders []string
 	rewriteRules   []rewriteRule
+	// batcher is nil when events are announced immediately.
+	batcher *eventBatcher
+}
+
+var githubEventHandlers = map[string]func(webhook) []string{
+	"ping":          handleGithubPing,
+	"push":          (&githubPushHandler{}).handlePushEvent,
+	"pull_request":  (&githubPRHandler{}).handlePREvent,
+	"issues":        (&githubissuehandler{}).handleIssueEvent,
+	"issue_comment": (&githubIssueCommenthandler{}).handleIssueCommentEvent,
+	"check_run":     (&githubCheckRunHandler{}).handleCheckRunEvent,
+	"check_suite":   (&githubCheckSuiteHandler{}).handleCheckSuiteEvent,
+	"status":        (&githubStatusHandler{}).handleStatusEvent,
+	"release":       (&githubReleaseHandler{}).handleReleaseEvent,
+	"create":        (&githubCreateHandler{}).handleCreateEvent,
+	"delete":        handleDeleteEvent,
+	"package":       (&githubPackageHandler{}).handlePackageEvent,
+}
+
+func handleGithubPing(data webhook) []string {
+	return []string{fmt.Sprintf("Ping received for %s", data.Repository.FullName)}
 }
 
 func (g *githubWebhookHandler) handleWebhook(eventType string, bodyBytes []byte) error {
-	switch eventType {
-	case "ping":
-		data := webhook{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, fmt.Sprintf("Ping received for %s", data.Repository.FullName))
-				if err != nil {
-					slog.Error("Error handling ping", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling ping", slog.Any("error", err))
-			return err
-		}
-	case "push":
-		data := webhook{}
-		handler := githubPushHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handlePushEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling push", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling push", slog.Any("error", err))
-			return err
-		}
-	case "pull_request":
-		data := webhook{}
-		handler := githubPRHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handlePREvent(data)...)
-				if err != nil {
-					slog.Error("Error handling pull request", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling pull request", slog.Any("error", err))
-			return err
-		}
-	case "issues":
-		data := webhook{}
-		handler := githubissuehandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleIssueEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling issues", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling issues", slog.Any("error", err))
-			return err
-		}
-	case "issue_comment":
-		data := webhook{}
-		handler := githubIssueCommenthandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleIssueCommentEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling issue comment", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling issue comment", slog.Any("error", err))
-			return err
-		}
-	case "check_run":
-		data := webhook{}
-		handler := githubCheckRunHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleCheckRunEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling check run", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling check run", slog.Any("error", err))
-			return err
-		}
-	case "release":
-		data := webhook{}
-		handler := githubReleaseHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleReleaseEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling release", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling release", slog.Any("error", err))
-			return err
-		}
-	case "create":
-		data := webhook{}
-		handler := githubCreateHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleCreateEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling create", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling create", slog.Any("error", err))
-			return err
-		}
-	case "package":
-		data := webhook{}
-		handler := githubPackageHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handlePackageEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling package", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling package", slog.Any("error", err))
-			return err
-		}
-	case "check_suite":
-		data := webhook{}
-		handler := githubCheckSuiteHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleCheckSuiteEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling check suite", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling check suite", slog.Any("error", err))
-			return err
-		}
-	case "status":
-		data := webhook{}
-		handler := githubStatusHandler{}
-		err := json.Unmarshal(bodyBytes, &data)
-		if err == nil {
-			go func() {
-				g.hookSender = data.Sender.Login
-				err := g.sendMessage(data.Repository.IsPrivate, handler.handleStatusEvent(data)...)
-				if err != nil {
-					slog.Error("Error handling status", slog.Any("error", err))
-				}
-			}()
-		} else {
-			slog.Error("Error handling status", slog.Any("error", err))
-			return err
-		}
+	return g.handleEvent("github", githubEventHandlers, eventType, bodyBytes)
+}
+
+func (g *githubWebhookHandler) handleEvent(source string, handlers map[string]func(webhook) []string, eventType string, bodyBytes []byte) error {
+	handler, ok := handlers[eventType]
+	if !ok {
+		return nil
+	}
+	data := webhook{}
+	if err := json.Unmarshal(bodyBytes, &data); err != nil {
+		return fmt.Errorf("parsing %s event: %w", eventType, err)
+	}
+	g.hookSender = data.senderLogin()
+	if slices.Contains(g.ignoredSenders, g.hookSender) {
+		return nil
+	}
+	e := event{kind: eventType, data: data, handler: handler}
+	if g.batcher != nil {
+		g.batcher.add(batchKey{source: source, repo: data.repo().FullName, private: data.repo().IsPrivate}, e)
+		return nil
+	}
+	if err := g.sendMessage(data.repo().IsPrivate, combineEvents([]event{e})...); err != nil {
+		slog.Error("Error handling event", slog.String("source", source), slog.String("event", eventType), slog.Any("error", err))
 	}
 	return nil
 }
 
 func (g *githubWebhookHandler) sendMessage(isPrivate bool, messages ...string) error {
-	sender := g.hookSender
-	if slices.Contains(g.ignoredSenders, sender) {
+	if len(messages) == 0 || slices.Contains(g.ignoredSenders, g.hookSender) {
 		return nil
 	}
 	notifyChannel := *Channel
@@ -213,9 +80,20 @@ func (g *githubWebhookHandler) sendMessage(isPrivate bool, messages ...string) e
 		notifyChannel = *PrivateChannel
 	}
 	for i := range messages {
-		messages[i] = rewriteMessage(g.rewriteRules, messages[i])
+		messages[i] = rewriteMessage(g.rewriteRules, shortenRepo(*DefaultOwner, messages[i]))
 	}
 	return g.sender.SendChannelMessage(notifyChannel, messages...)
+}
+
+// shortenRepo removes the default owner from a message's leading [owner/repo].
+func shortenRepo(owner string, message string) string {
+	if owner == "" {
+		return message
+	}
+	if after, ok := strings.CutPrefix(message, "["+owner+"/"); ok {
+		return "[" + after
+	}
+	return message
 }
 
 func rewriteMessage(rules []rewriteRule, message string) string {

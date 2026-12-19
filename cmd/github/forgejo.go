@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -31,6 +29,7 @@ func handleForgejo(request *rpc.HttpRequest) *rpc.HttpResponse {
 				sender:         helper,
 				ignoredSenders: parseIgnoredUsers(*IgnoredUsers),
 				rewriteRules:   parseRewriteRules(*RewriteLinks),
+				batcher:        batcher,
 			},
 		}
 		err := webhookHandler.handleWebhook(eventType, request.Body)
@@ -77,24 +76,13 @@ var forgejoEventHandlers = map[string]func(webhook) []string{
 	"issue_comment": (&githubIssueCommenthandler{}).handleIssueCommentEvent,
 	"release":       (&githubReleaseHandler{}).handleReleaseEvent,
 	"create":        (&githubCreateHandler{}).handleCreateEvent,
-	"delete":        handleForgejoDeleteEvent,
+	"delete":        handleDeleteEvent,
 	"package":       (&githubPackageHandler{}).handlePackageEvent,
 
 	"workflow_run_failure":   handleForgejoWorkflowRunEvent,
 	"workflow_run_cancelled": handleForgejoWorkflowRunEvent,
 	"workflow_job_failure":   handleForgejoWorkflowJobEvent,
 	"workflow_job_cancelled": handleForgejoWorkflowJobEvent,
-}
-
-func handleForgejoDeleteEvent(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s deleted %s %s",
-		data.Repository.FullName,
-		data.Sender.Login,
-		data.RefType,
-		data.Refspec,
-	))
-	return
 }
 
 type forgejoWebhookHandler struct {
@@ -106,17 +94,5 @@ func (f *forgejoWebhookHandler) handleWebhook(eventType string, bodyBytes []byte
 		// Forgejo ping payloads contain no repository or user data.
 		return nil
 	}
-	handler, ok := forgejoEventHandlers[eventType]
-	if !ok {
-		return nil
-	}
-	data := webhook{}
-	if err := json.Unmarshal(bodyBytes, &data); err != nil {
-		return err
-	}
-	f.gh.hookSender = data.senderLogin()
-	if err := f.gh.sendMessage(data.repo().IsPrivate, handler(data)...); err != nil {
-		slog.Error("Error handling forgejo event", slog.Any("event", eventType), slog.Any("error", err))
-	}
-	return nil
+	return f.gh.handleEvent("forgejo", forgejoEventHandlers, eventType, bodyBytes)
 }

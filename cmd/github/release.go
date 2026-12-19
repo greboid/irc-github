@@ -1,19 +1,25 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type githubReleaseHandler struct{}
 
-func (g *githubReleaseHandler) handleReleaseEvent(data webhook) (messages []string) {
+func (g *githubReleaseHandler) isAnnounced(data webhook) bool {
 	switch data.Action {
-	case "created":
-		return g.handleReleaseCreated(data)
-	case "published", "released":
-		return g.handleReleasePublished(data)
-	case "prereleased":
-		return g.handleReleasePrereleased(data)
+	case "created", "published", "released", "prereleased":
+		return true
 	}
-	return []string{}
+	return false
+}
+
+func (g *githubReleaseHandler) handleReleaseEvent(data webhook) (messages []string) {
+	if !g.isAnnounced(data) {
+		return []string{}
+	}
+	return g.handleReleaseWithTag(data, false, "")
 }
 
 func (g *githubReleaseHandler) releaseName(data webhook) string {
@@ -23,35 +29,27 @@ func (g *githubReleaseHandler) releaseName(data webhook) string {
 	return data.Release.Name
 }
 
-func (g *githubReleaseHandler) handleReleaseCreated(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s created release %s - %s",
-		data.Repository.FullName,
-		data.Sender.Login,
-		g.releaseName(data),
-		data.Release.HtmlURL,
-	))
-	return
-}
-
-func (g *githubReleaseHandler) handleReleasePublished(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s released %s - %s",
-		data.Repository.FullName,
-		data.Sender.Login,
-		g.releaseName(data),
-		data.Release.HtmlURL,
-	))
-	return
-}
-
-func (g *githubReleaseHandler) handleReleasePrereleased(data webhook) (messages []string) {
-	messages = append(messages, fmt.Sprintf(
-		"[%s] %s released %s (pre-release) - %s",
-		data.Repository.FullName,
-		data.Sender.Login,
-		g.releaseName(data),
-		data.Release.HtmlURL,
-	))
-	return
+// handleReleaseWithTag also covers the creation of the release's tag, if that
+// was part of the same batch.
+func (g *githubReleaseHandler) handleReleaseWithTag(data webhook, tagCreated bool, tagFrom string) (messages []string) {
+	action := "released"
+	if data.Action == "created" {
+		action = "created release"
+	}
+	name := g.releaseName(data)
+	message := fmt.Sprintf("[%s] %s %s %s", data.Repository.FullName, data.Sender.Login, action, name)
+	var notes []string
+	if tagCreated && name != data.Release.TagName {
+		notes = append(notes, "tag "+data.Release.TagName)
+	}
+	if data.Action == "prereleased" || data.Release.Prerelease {
+		notes = append(notes, "pre-release")
+	}
+	if len(notes) > 0 {
+		message += fmt.Sprintf(" (%s)", strings.Join(notes, ", "))
+	}
+	if tagFrom != "" {
+		message += " from " + tagFrom
+	}
+	return []string{withLink(message, data.Release.HtmlURL)}
 }

@@ -14,11 +14,20 @@ func (g *githubCreateHandler) handleCreateEvent(data webhook) (messages []string
 
 func (g *githubCreateHandler) handleRefCreated(data webhook) (messages []string) {
 	messages = append(messages, fmt.Sprintf(
-		"[%s] %s created %s %s",
+		"[%s] %s created %s",
 		data.Repository.FullName,
 		data.Sender.Login,
-		data.RefType,
-		data.Refspec,
+		parseRef(data.Refspec, data.RefType),
+	))
+	return
+}
+
+func handleDeleteEvent(data webhook) (messages []string) {
+	messages = append(messages, fmt.Sprintf(
+		"[%s] %s deleted %s",
+		data.Repository.FullName,
+		data.Sender.Login,
+		parseRef(data.Refspec, data.RefType),
 	))
 	return
 }
