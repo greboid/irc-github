@@ -23,6 +23,7 @@ type webhook struct {
 	Commits      []Commit    `json:"commits"`
 	Baserefspec  string      `json:"base_ref"`
 	Issue        Issue       `json:"issue"`
+	Comment      Comment     `json:"comment"`
 	Release      Release     `json:"release"`
 	CheckRun     CheckRun    `json:"check_run"`
 	CheckSuite   CheckSuite  `json:"check_suite"`
@@ -112,6 +113,10 @@ type PullRequestBranch struct {
 // isMerged covers github's merged_at timestamp and forgejo's merged flag.
 func (p PullRequest) isMerged() bool {
 	return p.MergedAt != "" || p.Merged
+}
+
+type Comment struct {
+	Body string `json:"body"`
 }
 
 type Issue struct {

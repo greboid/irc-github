@@ -53,6 +53,9 @@ func (g *githubWebhookHandler) handleEvent(source string, handlers map[string]fu
 	if err := json.Unmarshal(bodyBytes, &data); err != nil {
 		return fmt.Errorf("parsing %s event: %w", eventType, err)
 	}
+	if source == "forgejo" {
+		data.useMirroredUsers()
+	}
 	g.hookSender = data.senderLogin()
 	if slices.Contains(g.ignoredSenders, g.hookSender) {
 		return nil

@@ -53,6 +53,57 @@ func Test_forgejo_mirroredItemLinks(t *testing.T) {
 	}
 }
 
+func Test_forgejo_mirroredUsers(t *testing.T) {
+	const url = "https://forgejo.example/user/repo/"
+	issue := func(marker string) string {
+		return `"issue":{"title":"Title","html_url":"` + url + `issues/16","body":"` + marker + `"}`
+	}
+	pull := func(marker string, extra string) string {
+		return `"pull_request":{"number":16,"title":"Title","user":{"login":"owner"},"html_url":"` + url + `pulls/16","body":"` + marker + `"` + extra + `}`
+	}
+	const (
+		open       = `<!-- emberrelay number=25 state=open author=alice -->`
+		openPull   = `<!-- emberrelay number=25 state=open head=abc author=dependabot[bot] -->`
+		closed     = `<!-- emberrelay number=25 state=closed author=alice closed-by=carol -->`
+		closedPull = `<!-- emberrelay number=25 state=closed head=abc author=alice closed-by=carol -->`
+	)
+	tests := []struct {
+		name, eventType, action, item, want string
+	}{
+		{"issue opened", "issues", "opened", issue(open),
+			"[user/repo] alice create issue: Title -  " + url + "issues/16"},
+		{"issue closed on github", "issues", "closed", issue(closed),
+			"[user/repo] carol closed issue Title - " + url + "issues/16"},
+		{"issue closed on forgejo", "issues", "closed", issue(open),
+			"[user/repo] owner closed issue Title - " + url + "issues/16"},
+		{"comment from github", "issue_comment", "created", issue(open) + `,"comment":{"body":"<!-- emberrelay comment=comment-1 author=bob -->"}`,
+			"[user/repo] bob commented on issue Title - " + url + "issues/16"},
+		{"comment on forgejo", "issue_comment", "created", issue(open) + `,"comment":{"body":"hello"}`,
+			"[user/repo] owner commented on issue Title - " + url + "issues/16"},
+		{"pull request opened", "pull_request", "opened", pull(openPull, ""),
+			"[user/repo] dependabot[bot] opened PR #16: Title - " + url + "pulls/16"},
+		{"pull request closed on github", "pull_request", "closed", pull(closedPull, ""),
+			"[user/repo] carol closed PR #16 from alice: Title - " + url + "pulls/16"},
+		{"pull request merged on forgejo", "pull_request", "closed", pull(openPull, `,"merged":true,"merged_by":{"login":"owner"}`),
+			"[user/repo] owner merged PR #16 from dependabot[bot]: Title - " + url + "pulls/16"},
+		{"marker without users", "issues", "opened", issue(`<!-- emberrelay number=25 state=open -->`),
+			"[user/repo] owner create issue: Title -  " + url + "issues/16"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &recordingSender{}
+			g := &forgejoWebhookHandler{gh: &githubWebhookHandler{sender: client}}
+			body := fmt.Sprintf(`{"action":"%s","repository":{"full_name":"user/repo"},"sender":{"login":"owner"},%s}`, tt.action, tt.item)
+			if err := g.handleWebhook(tt.eventType, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+			if len(client.messages) != 1 || client.messages[0] != tt.want {
+				t.Errorf("messages = %q, want %q", client.messages, tt.want)
+			}
+		})
+	}
+}
+
 type recordingSender struct {
 	messages []string
 }

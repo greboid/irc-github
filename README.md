@@ -43,7 +43,8 @@ github -rewrite-links 'https://forgejo.example.com/=https://github.com/'
 ```
 
 Issues and pull requests copied to forgejo by emberrelay link to the github original, using its number,
- when their links are rewritten to `https://github.com/`.
+ when their links are rewritten to `https://github.com/`.  They are announced as the github user who opened,
+ closed or commented on them.
 
 #### Example running
 
