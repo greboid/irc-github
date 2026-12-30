@@ -57,6 +57,7 @@ func (g *githubWebhookHandler) handleEvent(source string, handlers map[string]fu
 	if slices.Contains(g.ignoredSenders, g.hookSender) {
 		return nil
 	}
+	data.useMirroredNumbers(g.rewriteRules)
 	e := event{kind: eventType, data: data, handler: handler}
 	if g.batcher != nil {
 		g.batcher.add(batchKey{source: source, repo: data.repo().FullName, private: data.repo().IsPrivate}, e)

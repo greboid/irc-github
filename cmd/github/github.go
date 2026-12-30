@@ -94,6 +94,14 @@ type PullRequest struct {
 	Merged         bool              `json:"merged"`
 	MergedBy       User              `json:"merged_by"`
 	Sender         Sender            `json:"sender"`
+	mirroredNumber int
+}
+
+func (p PullRequest) displayNumber() int {
+	if p.mirroredNumber != 0 {
+		return p.mirroredNumber
+	}
+	return p.Number
 }
 
 type PullRequestBranch struct {
@@ -107,6 +115,7 @@ func (p PullRequest) isMerged() bool {
 }
 
 type Issue struct {
+	Body    string `json:"body"`
 	HtmlURL string `json:"html_url"`
 	Title   string `json:"title"`
 	State   string `json:"state"`

@@ -38,8 +38,8 @@ func (g *githubPRHandler) handlePRWithContext(data webhook, context prContext) (
 		return nil
 	}
 	message := fmt.Sprintf("[%s] %s %s PR", data.Repository.FullName, actor, action)
-	if pr.Number != 0 {
-		message += fmt.Sprintf(" #%d", pr.Number)
+	if number := pr.displayNumber(); number != 0 {
+		message += fmt.Sprintf(" #%d", number)
 	}
 	if author != actor {
 		message += " from " + author

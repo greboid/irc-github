@@ -42,6 +42,9 @@ REWRITE_LINKS: https://forgejo.example.com/=https://github.com/,https://other.ex
 github -rewrite-links 'https://forgejo.example.com/=https://github.com/'
 ```
 
+Issues and pull requests copied to forgejo by emberrelay link to the github original, using its number,
+ when their links are rewritten to `https://github.com/`.
+
 #### Example running
 
 ```
